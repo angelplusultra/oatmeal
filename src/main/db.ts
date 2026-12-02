@@ -2,6 +2,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { asrModel } from '@shared/models'
 import type {
   Meeting,
   MeetingListItem,
@@ -264,6 +265,42 @@ export class Store {
     return rows.map(toSegment)
   }
 
+  /**
+   * Numbers a meeting's remote speakers 0, 1, 2… in the order they first speak, and moves their names along.
+   * The diarizer hands out an index each time it thinks it hears someone new and merges some of them later,
+   * which leaves gaps ("Speaker 1, 4, 7" on a three-person call). Returns whether anything changed.
+   */
+  renumberSpeakers(meetingId: string): boolean {
+    const rows = this.db
+      .prepare(
+        `SELECT speaker FROM segments WHERE meeting_id = ? AND speaker LIKE 'sys:%'
+         GROUP BY speaker ORDER BY MIN(start_ms), MIN(id)`,
+      )
+      .all(meetingId) as unknown as { speaker: string }[]
+    const moves = rows.map((r, i) => ({ from: r.speaker, to: `sys:${i}` })).filter((m) => m.from !== m.to)
+    if (!moves.length) return false
+    const meeting = this.getMeeting(meetingId)
+    const names = { ...(meeting?.speakerNames ?? {}) }
+    for (const m of moves) delete names[m.from]
+    for (const m of moves) {
+      const name = meeting?.speakerNames[m.from]
+      if (name) names[m.to] = name
+    }
+    const update = this.db.prepare('UPDATE segments SET speaker = ? WHERE meeting_id = ? AND speaker = ?')
+    this.db.exec('BEGIN')
+    try {
+      // Two steps, since one speaker's new key can be another's old one.
+      for (const m of moves) update.run(`moving:${m.to}`, meetingId, m.from)
+      for (const m of moves) update.run(m.to, meetingId, `moving:${m.to}`)
+      this.db.prepare('UPDATE meetings SET speaker_names = ? WHERE id = ?').run(JSON.stringify(names), meetingId)
+      this.db.exec('COMMIT')
+    } catch (error) {
+      this.db.exec('ROLLBACK')
+      throw error
+    }
+    return true
+  }
+
   lastSegmentEnd(meetingId: string): number | null {
     const row = this.db.prepare('SELECT MAX(end_ms) AS end FROM segments WHERE meeting_id = ?').get(meetingId) as {
       end: number | null
@@ -299,7 +336,9 @@ export class Store {
     const row = this.db.prepare(`SELECT value FROM settings WHERE key = 'settings'`).get() as
       | { value: string }
       | undefined
-    return { ...defaults, ...(row ? (JSON.parse(row.value) as Partial<Settings>) : {}) }
+    const settings = { ...defaults, ...(row ? (JSON.parse(row.value) as Partial<Settings>) : {}) }
+    // Speech models that are no longer offered (Moonshine's) move to the current one.
+    return { ...settings, asrModel: asrModel(settings.asrModel).id }
   }
 
   saveSettings(settings: Settings) {

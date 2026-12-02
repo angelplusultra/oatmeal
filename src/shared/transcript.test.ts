@@ -138,4 +138,16 @@ describe('transcriptToText', () => {
     )
     expect(text).toBe('[00:01] You: Hi.\n[00:04] Sam: Hello!')
   })
+
+  it('joins one speaker’s consecutive sentences into a turn', () => {
+    const text = transcriptToText([
+      seg('sys:0', 1, 3, 'Does Friday work?'),
+      seg('sys:1', 3, 4, 'Yeah.'),
+      seg('sys:1', 4, 6, 'Friday works.'),
+      seg('sys:1', 30, 31, 'Anything else?'),
+    ])
+    expect(text).toBe(
+      '[00:01] Speaker 1: Does Friday work?\n[00:03] Speaker 2: Yeah. Friday works.\n[00:30] Speaker 2: Anything else?',
+    )
+  })
 })

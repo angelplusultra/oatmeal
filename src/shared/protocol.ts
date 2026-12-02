@@ -29,14 +29,14 @@ export type AudioSourceSpec =
 
 export interface AsrRequests {
   init: { payload: { libDir: string; modelsDir: string }; result: { version: number } }
-  'model-status': { payload: { arch: number }; result: { installed: boolean; diarizationInstalled: boolean } }
-  download: { payload: { arch: number; diarization: boolean }; result: void }
-  start: { payload: { arch: number; separateSpeakers: boolean; source: AudioSourceSpec }; result: void }
+  'model-status': { payload: Record<string, never>; result: { installed: boolean; diarizationInstalled: boolean } }
+  download: { payload: { diarization: boolean }; result: void }
+  start: { payload: { separateSpeakers: boolean; source: AudioSourceSpec }; result: void }
   stop: { payload: Record<string, never>; result: void }
 }
 
 export interface AsrLine {
-  /** Unique within a meeting: channel prefix + Moonshine line id. */
+  /** Unique within a meeting: channel prefix + a per-channel counter. */
   lineId: string
   channel: Channel
   startMs: number

@@ -152,12 +152,17 @@ export function chunkTurns(
   return chunks
 }
 
-/** Plain-text transcript, one line per segment. */
+/**
+ * Speaker turns for a transcript someone will read. Remote lines are one sentence each, so consecutive lines
+ * from one speaker are joined, up to a paragraph; a long monologue becomes several, each with its own time.
+ */
+function readableTurns(segments: readonly Segment[], names: Record<SpeakerKey, string>): Turn[] {
+  return buildTurns(segments, names, { mergeGapMs: 3000, maxTurnChars: 600, stripFillers: false })
+}
+
+/** Plain-text transcript, one line per speaker turn. */
 export function transcriptToText(segments: readonly Segment[], names: Record<SpeakerKey, string> = {}): string {
-  return segments
-    .filter((s) => !s.echo && s.text.trim())
-    .map((s) => `[${formatTimestamp(s.startMs)}] ${speakerLabel(s.speaker, names)}: ${s.text.trim()}`)
-    .join('\n')
+  return readableTurns(segments, names).map(formatTurn).join('\n')
 }
 
 export function transcriptToMarkdown(
@@ -166,9 +171,9 @@ export function transcriptToMarkdown(
   segments: readonly Segment[],
   names: Record<SpeakerKey, string> = {},
 ): string {
-  const lines = segments
-    .filter((s) => !s.echo && s.text.trim())
-    .map((s) => `**${speakerLabel(s.speaker, names)}** \`${formatTimestamp(s.startMs)}\`  \n${s.text.trim()}`)
+  const lines = readableTurns(segments, names).map(
+    (t) => `**${t.label}** \`${formatTimestamp(t.startMs)}\`  \n${t.text}`,
+  )
   return `# ${title} — transcript\n\n_${new Date(startedAt).toLocaleString()}_\n\n${lines.join('\n\n')}\n`
 }
 

@@ -34,7 +34,8 @@
   "dependencies": {
     "electron-updater": "^6.8.11",
     "koffi": "^3.3.7",
-    "node-llama-cpp": "^3.22.3"
+    "node-llama-cpp": "^3.22.3",
+    "sherpa-onnx-node": "^2.0.1"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.6",

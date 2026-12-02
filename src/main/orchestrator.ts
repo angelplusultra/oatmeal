@@ -10,7 +10,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { OatmealEvents } from '@shared/api'
 import { callEndDecision } from '@shared/call-end'
-import { isEcho } from '@shared/echo'
+import { isEchoOfAny } from '@shared/echo'
 import { asrModel, LLM_MODELS, llmModel } from '@shared/models'
 import type {
   AsrEvents,
@@ -194,7 +194,7 @@ export class Orchestrator {
       excludePids: this.deps.ownPids(),
     }
     try {
-      await asr.request('start', { arch: asrInfo.arch, separateSpeakers: settings.separateSpeakers, source })
+      await asr.request('start', { separateSpeakers: settings.separateSpeakers, source })
     } catch (error) {
       store.deleteMeeting(id)
       this.setState({ kind: 'idle' })
@@ -222,6 +222,8 @@ export class Orchestrator {
     } catch (error) {
       console.error('[asr] stop failed', error)
     }
+    // The worker has sent its last speaker updates by now.
+    if (store.renumberSpeakers(meetingId)) broadcast('segments-changed', { meetingId })
     store.updateMeeting(meetingId, { endedAt: Date.now(), status: 'transcribed' })
     this.recent = []
     this.setState({ kind: 'idle' })
@@ -253,23 +255,23 @@ export class Orchestrator {
       echo: false,
     }
     this.recent = this.recent.filter((s) => s.endMs >= draft.startMs - ECHO_WINDOW_MS)
-    if (draft.channel === 'mic') {
-      draft.echo = this.recent.some((s) => s.channel === 'system' && isEcho(draft, s))
-    }
+    const remote = () => this.recent.filter((s) => s.channel === 'system')
+    if (draft.channel === 'mic') draft.echo = isEchoOfAny(draft, remote())
     if (draft.channel === 'system') this.lastRemoteSpeechAt = Date.now()
     const segment = this.deps.store.insertSegment(draft)
     if (!segment) return
     this.deps.broadcast('segment', { meetingId, segment })
+    this.recent.push(segment)
     if (segment.channel === 'system') {
       // The system copy of an echo can arrive after the mic copy; retroactively hide the mic one.
+      const system = remote()
       for (const mic of this.recent) {
-        if (mic.channel !== 'mic' || mic.echo || !isEcho(mic, segment)) continue
+        if (mic.channel !== 'mic' || mic.echo || !isEchoOfAny(mic, system)) continue
         mic.echo = true
         const updated = this.deps.store.updateSegment(meetingId, mic.lineId, { echo: true })
         if (updated) this.deps.broadcast('segment', { meetingId, segment: updated })
       }
     }
-    this.recent.push(segment)
   }
 
   private onSpeaker(lineId: string, speakerIndex: number) {
@@ -569,7 +571,7 @@ export class Orchestrator {
     const settings = this.deps.getSettings()
     let asr = { installed: false, diarizationInstalled: false }
     try {
-      asr = await this.deps.asr.request('model-status', { arch: asrModel(settings.asrModel).arch })
+      asr = await this.deps.asr.request('model-status', {})
     } catch (error) {
       console.error('[asr] model-status failed', error)
     }
@@ -612,7 +614,7 @@ export class Orchestrator {
     void this.broadcastModelStatus()
     try {
       if (kind === 'asr') {
-        await this.deps.asr.request('download', { arch: asrModel(settings.asrModel).arch, diarization: true })
+        await this.deps.asr.request('download', { diarization: true })
       } else {
         await this.deps.llm.request('download', { modelId: settings.localModel, modelsDir: this.deps.paths.models })
       }
@@ -627,6 +629,18 @@ export class Orchestrator {
       this.waitingForModel.clear()
       for (const meetingId of waiting) this.enqueueNotes(meetingId, { announce: true })
     }
+  }
+
+  /**
+   * Fetches the speech model in the background for people past setup who don't have it, e.g. after an update
+   * replaced Moonshine with Parakeet. Without this, their next call would fail to record.
+   */
+  async ensureSpeechModel() {
+    if (!this.deps.getSettings().onboarded) return
+    const status = await this.modelStatus()
+    if ((status.asr.installed && status.asr.diarizationInstalled) || this.downloading('asr')) return
+    console.log('[asr] speech model missing; downloading it in the background')
+    await this.downloadModel('asr')
   }
 
   async cancelDownload() {

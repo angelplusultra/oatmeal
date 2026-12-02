@@ -51,6 +51,10 @@ export function useMeeting(id: string | null) {
     if (meetingId === id) void api().getMeeting(id).then(setMeeting)
   })
 
+  useEvent('segments-changed', ({ meetingId }) => {
+    if (meetingId === id) void api().getSegments(id).then(setSegments)
+  })
+
   useEvent('segment', ({ meetingId, segment }) => {
     if (meetingId !== id) return
     setSegments((current) => {

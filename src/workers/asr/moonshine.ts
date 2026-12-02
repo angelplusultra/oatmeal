@@ -1,6 +1,8 @@
 /**
  * Native Moonshine Voice bindings via koffi (FFI). Mirrors core/moonshine-c-api.h from
- * https://github.com/moonshine-ai/moonshine. Native is ~2× cheaper on CPU than the WASM build.
+ * https://github.com/moonshine-ai/moonshine. Oatmeal uses Moonshine only to tell remote speakers apart
+ * (pyannote community-1 segmentation and embeddings, VBx clustering): transcribers are loaded with
+ * `skip_transcription`, so they need the diarization model but no speech model, and lines carry no text.
  *
  * All calls are synchronous on purpose. Running them on libuv's worker threads (koffi `.async`)
  * crashes with SIGBUS once speaker diarization has a few dozen seconds of history: the diarizer needs
@@ -9,6 +11,7 @@
  */
 
 import path from 'node:path'
+import type { SpeakerSpan } from '@shared/asr'
 import koffi from 'koffi'
 
 const LIB_NAMES: Record<string, string> = {
@@ -24,7 +27,7 @@ export const FLAG_FORCE_UPDATE = 1
 
 // Registered by name; referenced from the function signatures below.
 koffi.struct('moonshine_option_t', { name: 'const char *', value: 'const char *' })
-const SpeakerSpan = koffi.struct('speaker_span_t', {
+const SpeakerSpanStruct = koffi.struct('speaker_span_t', {
   start_time: 'float',
   duration: 'float',
   speaker_id: 'uint64_t',
@@ -32,7 +35,7 @@ const SpeakerSpan = koffi.struct('speaker_span_t', {
   start_char: 'uint64_t',
   end_char: 'uint64_t',
 })
-// Text is decoded lazily (only for lines we actually need), so it is declared as a raw pointer here.
+// Pointer fields are declared as raw pointers: the worker only decodes the speaker spans.
 const Line = koffi.struct('transcript_line_t', {
   text: 'void *',
   audio_data: 'void *',
@@ -55,7 +58,6 @@ const Transcript = koffi.struct('transcript_t', { lines: 'void *', line_count: '
 const LINE_SIZE = koffi.sizeof(Line)
 
 interface RawLine {
-  text: unknown
   start_time: number
   duration: number
   id: bigint | number
@@ -72,10 +74,8 @@ export interface MoonshineLine {
   duration: number
   complete: boolean
   speakersChanged: boolean
-  /** Decodes the line text (UTF-8). Only valid until the next call into the same transcriber. */
-  text(): string
-  /** Speaker index that covers most of the line, or null when diarization has no answer. */
-  majoritySpeaker(): number | null
+  /** Who spoke when within the line, in stream time. Only valid until the next call into the same transcriber. */
+  speakerSpans(): SpeakerSpan[]
 }
 
 type NativeFn = (...args: unknown[]) => unknown
@@ -92,9 +92,6 @@ export class MoonshineLibrary {
       version: f('int32_t moonshine_get_version(void)'),
       errorToString: f('const char *moonshine_error_to_string(int32_t)'),
       freeBuffer: f('void moonshine_free_buffer(void *ptr)'),
-      sttDeps: f(
-        'int32_t moonshine_get_stt_dependencies(const char *language, const moonshine_option_t *options, uint64_t count, _Out_ void **json)',
-      ),
       diarizationDeps: f('int32_t moonshine_get_diarization_dependencies(_Out_ void **json)'),
       load: f(
         'int32_t moonshine_load_transcriber_from_files(const char *path, uint32_t arch, const moonshine_option_t *options, uint64_t count, int32_t version)',
@@ -127,15 +124,7 @@ export class MoonshineLibrary {
     }
   }
 
-  /** CDN manifest for a speech-to-text model: `{groups:[{base_url, files:[{name,url,size}]}]}`. */
-  sttDependencies(language: string, arch: number): MoonshineManifest {
-    const out: unknown[] = [null]
-    const opts = [{ name: 'model_arch', value: String(arch) }]
-    const rc = this.fns.sttDeps(language, opts, opts.length, out) as number
-    if (rc !== 0) throw new Error(`moonshine_get_stt_dependencies: ${this.errorMessage(rc)}`)
-    return this.takeJson(out[0]) as MoonshineManifest
-  }
-
+  /** CDN manifest for the diarization model: `{groups:[{base_url, files:[{name,url,size}]}]}`. */
   diarizationDependencies(): MoonshineManifest {
     const out: unknown[] = [null]
     const rc = this.fns.diarizationDeps(out) as number
@@ -230,25 +219,15 @@ function toLine(index: number, raw: RawLine): MoonshineLine {
     duration: raw.duration,
     complete: raw.is_complete !== 0,
     speakersChanged: raw.have_speakers_changed !== 0,
-    text: () => (raw.text ? (koffi.decode(raw.text, 'char', -1) as string) : ''),
-    majoritySpeaker: () => {
+    speakerSpans: () => {
       const count = Number(raw.speaker_span_count)
-      if (!count || !raw.speaker_spans) return null
-      const spans = koffi.decode(raw.speaker_spans, koffi.array(SpeakerSpan, count)) as {
+      if (!count || !raw.speaker_spans) return []
+      const spans = koffi.decode(raw.speaker_spans, koffi.array(SpeakerSpanStruct, count)) as {
+        start_time: number
         duration: number
         speaker_index: number
       }[]
-      const totals = new Map<number, number>()
-      for (const s of spans) totals.set(s.speaker_index, (totals.get(s.speaker_index) ?? 0) + s.duration)
-      let best: number | null = null
-      let bestDuration = -1
-      for (const [speaker, duration] of totals) {
-        if (duration > bestDuration) {
-          best = speaker
-          bestDuration = duration
-        }
-      }
-      return best
+      return spans.map((s) => ({ start: s.start_time, end: s.start_time + s.duration, speaker: s.speaker_index }))
     },
   }
 }

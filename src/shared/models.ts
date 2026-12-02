@@ -3,26 +3,17 @@ import type { AsrModelId, LlmModelId, Settings } from './types'
 export interface AsrModelInfo {
   id: AsrModelId
   name: string
-  /** MOONSHINE_MODEL_ARCH_* value. */
-  arch: number
+  /** Speech model, voice detector and speaker-separation model together. */
   approxBytes: number
   description: string
 }
 
 export const ASR_MODELS: AsrModelInfo[] = [
   {
-    id: 'medium',
-    name: 'Moonshine Medium (English)',
-    arch: 5,
-    approxBytes: 305e6,
-    description: 'Most accurate (6.65% WER). Recommended on fast processors, like Apple Silicon Pro/Max.',
-  },
-  {
-    id: 'small',
-    name: 'Moonshine Small (English)',
-    arch: 4,
-    approxBytes: 160e6,
-    description: 'Lighter on CPU (7.84% WER). Good for thin laptops and older computers.',
+    id: 'parakeet-tdt-0.6b-v2',
+    name: 'Parakeet TDT 0.6B v2 (English)',
+    approxBytes: 670e6,
+    description: 'NVIDIA’s Parakeet, run on the CPU. Holds up well with accents and call-quality audio.',
   },
 ]
 
@@ -67,7 +58,8 @@ export const LLM_MODELS: LlmModelInfo[] = [
   },
 ]
 
-export function asrModel(id: AsrModelId): AsrModelInfo {
+/** Unknown ids (like Moonshine's `medium` and `small`, from before Parakeet) fall back to the default. */
+export function asrModel(id: string): AsrModelInfo {
   return ASR_MODELS.find((m) => m.id === id) ?? ASR_MODELS[0]
 }
 
@@ -75,12 +67,12 @@ export function llmModel(id: LlmModelId): LlmModelInfo {
   return LLM_MODELS.find((m) => m.id === id) ?? LLM_MODELS[1]
 }
 
-export function defaultSettings(machine: { cpuCount: number; totalMemGB: number }): Settings {
+export function defaultSettings(machine: { totalMemGB: number }): Settings {
   return {
     detectionEnabled: true,
     autoStopSeconds: 30,
     ignoredApps: [],
-    asrModel: machine.cpuCount >= 10 ? 'medium' : 'small',
+    asrModel: ASR_MODELS[0].id,
     separateSpeakers: true,
     llmProvider: 'local',
     localModel: machine.totalMemGB < 12 ? 'gemma-4-e2b' : 'gemma-4-e4b',
