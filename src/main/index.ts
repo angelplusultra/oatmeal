@@ -44,7 +44,7 @@ async function main() {
   if (!app.isPackaged && process.platform === 'darwin')
     app.dock?.setIcon(path.join(app.getAppPath(), 'build', dev ? 'icon-dev.png' : 'icon.png'))
   const store = new Store(paths.db)
-  const defaults = defaultSettings({ cpuCount: os.cpus().length, totalMemGB: os.totalmem() / 2 ** 30 })
+  const defaults = defaultSettings({ totalMemGB: os.totalmem() / 2 ** 30 })
   let settings = store.getSettings(defaults)
   // People who recorded before onboarding existed skip it, and so do the dev hooks that simulate a call.
   if (
@@ -209,6 +209,7 @@ async function main() {
     setTimeout(() => void screenshot('meeting'), 2500)
   }
   void runDevSetup(orchestrator)
+  void orchestrator.ensureSpeechModel()
 
   let quitting = false
   app.on('before-quit', (event) => {

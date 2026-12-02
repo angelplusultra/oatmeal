@@ -22,6 +22,8 @@ asarUnpack:
   - node_modules/node-llama-cpp/llama/localBuilds
   - node_modules/@node-llama-cpp/*
   - node_modules/koffi/**
+  # sherpa-onnx-node and its per-platform addon (sherpa-onnx-<os>-<arch>, with ONNX Runtime beside it).
+  - node_modules/sherpa-onnx-*/**
 
 # The audio helper (macOS only), the native Moonshine library and the tray icons live in the resources dir.
 extraResources:

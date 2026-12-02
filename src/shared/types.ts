@@ -71,7 +71,7 @@ export interface Meeting {
 
 export type MeetingListItem = Pick<Meeting, 'id' | 'title' | 'sourceApp' | 'startedAt' | 'endedAt' | 'status'>
 
-export type AsrModelId = 'medium' | 'small'
+export type AsrModelId = 'parakeet-tdt-0.6b-v2'
 export type LlmModelId = 'gemma-4-e2b' | 'gemma-4-e4b' | 'gemma-4-26b-a4b'
 
 export interface Settings {

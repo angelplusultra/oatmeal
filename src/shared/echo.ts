@@ -1,7 +1,7 @@
 /**
  * Echo detection. Without headphones, the mic hears the remote participants coming out of the speakers,
  * so the same words get transcribed twice: once (cleanly) on the system channel and once on the mic.
- * We drop a mic line when a system line overlapping it in time says essentially the same thing.
+ * We drop a mic line when the system lines overlapping it in time say essentially the same thing.
  */
 
 function words(text: string): string[] {
@@ -49,4 +49,21 @@ export function isEcho(mic: TimedText, system: TimedText, threshold = 0.6): bool
     return micWords.length > 0 && micWords.join(' ') === words(system.text).join(' ')
   }
   return wordSimilarity(mic.text, system.text) >= threshold
+}
+
+/**
+ * True when `mic` looks like some stretch of the system channel leaking into the microphone. System lines are
+ * one sentence each and the mic line is a whole utterance, so the mic line is compared with every run of
+ * consecutive system lines near it, not with each line alone.
+ */
+export function isEchoOfAny(mic: TimedText, systemLines: readonly TimedText[], threshold = 0.6): boolean {
+  const near = systemLines.filter((s) => overlapsInTime(mic, s)).sort((a, b) => a.startMs - b.startMs)
+  for (let i = 0; i < near.length; i++) {
+    let text = ''
+    for (let j = i; j < near.length; j++) {
+      text = text ? `${text} ${near[j].text}` : near[j].text
+      if (isEcho(mic, { startMs: near[i].startMs, endMs: near[j].endMs, text }, threshold)) return true
+    }
+  }
+  return false
 }

@@ -366,22 +366,26 @@ export function SettingsView({ onRunSetup }: { onRunSetup: () => void }) {
         <Card>
           <CardHeader>
             <CardTitle>Transcription</CardTitle>
-            <CardDescription>Runs on your {machine} with Moonshine. English only for now.</CardDescription>
+            <CardDescription>Runs on your {machine}. English only for now.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-5">
             <Row title="Speech model" description={asr.description}>
-              <Select value={settings.asrModel} onValueChange={(v) => set({ asrModel: v as Settings['asrModel'] })}>
-                <SelectTrigger className="w-56">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {ASR_MODELS.map((m) => (
-                    <SelectItem key={m.id} value={m.id}>
-                      {m.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              {ASR_MODELS.length > 1 ? (
+                <Select value={settings.asrModel} onValueChange={(v) => set({ asrModel: v as Settings['asrModel'] })}>
+                  <SelectTrigger className="w-56">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {ASR_MODELS.map((m) => (
+                      <SelectItem key={m.id} value={m.id}>
+                        {m.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : (
+                <span className="text-sm text-muted-foreground">{asr.name}</span>
+              )}
             </Row>
             <Row title="" description={null}>
               <ModelDownload

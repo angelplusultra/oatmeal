@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { defaultSettings } from '@shared/models'
+import type { Settings } from '@shared/types'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Store } from './db'
 
@@ -63,6 +64,28 @@ describe('Store', () => {
     expect(updated).toMatchObject({ speaker: 'sys:1', echo: true, text: 'Hello there.' })
   })
 
+  it('renumbers remote speakers in speaking order and keeps their names', () => {
+    store.createMeeting({ id: 'a', title: 'Sync', sourceApp: 'Zoom', startedAt: 0, asrModel: 'test' })
+    const speakers = ['sys:3', 'me', 'sys:0', 'sys:3', 'them', 'sys:7']
+    speakers.forEach((speaker, i) => {
+      store.insertSegment({
+        meetingId: 'a',
+        lineId: `line:${i}`,
+        channel: speaker === 'me' ? 'mic' : 'system',
+        speaker,
+        startMs: i * 1000,
+        endMs: i * 1000 + 900,
+        text: `Line ${i}.`,
+        echo: false,
+      })
+    })
+    store.updateMeeting('a', { speakerNames: { 'sys:3': 'Ari', 'sys:0': 'Sean', me: 'Marcello' } })
+    expect(store.renumberSpeakers('a')).toBe(true)
+    expect(store.getSegments('a').map((s) => s.speaker)).toEqual(['sys:0', 'me', 'sys:1', 'sys:0', 'them', 'sys:2'])
+    expect(store.getMeeting('a')?.speakerNames).toEqual({ 'sys:0': 'Ari', 'sys:1': 'Sean', me: 'Marcello' })
+    expect(store.renumberSpeakers('a')).toBe(false)
+  })
+
   it('round-trips summaries, speaker names and the map cache, and cascades deletes', () => {
     seed('a', 'Sync', 0, ['Hello.'])
     store.updateMeeting('a', {
@@ -101,11 +124,16 @@ describe('Store', () => {
   })
 
   it('merges saved settings over defaults', () => {
-    const defaults = defaultSettings({ cpuCount: 8, totalMemGB: 16 })
+    const defaults = defaultSettings({ totalMemGB: 16 })
     expect(store.getSettings(defaults)).toEqual(defaults)
     store.saveSettings({ ...defaults, autoStopSeconds: 30 })
     expect(store.getSettings(defaults).autoStopSeconds).toBe(30)
-    expect(defaults.asrModel).toBe('small')
-    expect(defaultSettings({ cpuCount: 14, totalMemGB: 64 }).asrModel).toBe('medium')
+    expect(defaults.asrModel).toBe('parakeet-tdt-0.6b-v2')
+  })
+
+  it('moves a saved Moonshine speech model to the current one', () => {
+    const defaults = defaultSettings({ totalMemGB: 16 })
+    store.saveSettings({ ...defaults, asrModel: 'medium' as Settings['asrModel'] })
+    expect(store.getSettings(defaults).asrModel).toBe('parakeet-tdt-0.6b-v2')
   })
 })

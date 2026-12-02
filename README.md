@@ -4,7 +4,7 @@
 
 A small, private meeting-notes app for macOS and Linux (built and tested on [Omarchy](https://omarchy.org)). When you join a call in Zoom, Meet, Teams, Slack, Discord or FaceTime, Oatmeal offers to transcribe it. When the call ends, it writes notes: a summary, decisions, action items and open questions.
 
-Everything runs on your computer: speech-to-text with [Moonshine](https://github.com/moonshine-ai/moonshine), notes with [Gemma 4](https://ai.google.dev/gemma) through [llama.cpp](https://github.com/ggml-org/llama.cpp). Audio is never saved, and nothing is uploaded. Oatmeal only goes online to download models and to check GitHub for app updates (you can turn that off in Settings).
+Everything runs on your computer: speech-to-text with NVIDIA [Parakeet](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2), notes with [Gemma 4](https://ai.google.dev/gemma) through [llama.cpp](https://github.com/ggml-org/llama.cpp). Audio is never saved, and nothing is uploaded. Oatmeal only goes online to download models and to check GitHub for app updates (you can turn that off in Settings).
 
 ![Meeting notes in Oatmeal: a summary, action items with owners and timestamps, decisions and key points](docs/screenshots/notes.png)
 
@@ -70,10 +70,10 @@ npm run dev
 
 `npm run dev` first runs `npm run setup`, which:
 
-1. downloads the native Moonshine library from the official `moonshine-voice` wheel on PyPI (checksum-verified) into `resources/moonshine/`
+1. downloads the native Moonshine library (used to tell speakers apart) from the official `moonshine-voice` wheel on PyPI (checksum-verified) into `resources/moonshine/`
 2. on macOS, builds the Swift audio helper into `resources/bin/oatmeal-audio`
 
-On first launch, a short setup walks through the two macOS permissions and downloads the speech model (~300 MB) and the notes model (Gemma 4 E4B, 5 GB, or E2B / 26B-A4B), both at once. Oatmeal doesn't offer to transcribe calls until setup is done. **Settings → Run setup again** repeats it, and `OATMEAL_USER_DATA=/some/empty/dir npm run dev` shows it as a new user sees it (except the permission prompts, which need the packaged app).
+On first launch, a short setup walks through the two macOS permissions and downloads the speech model (~670 MB) and the notes model (Gemma 4 E4B, 5 GB, or E2B / 26B-A4B), both at once. Oatmeal doesn't offer to transcribe calls until setup is done. **Settings → Run setup again** repeats it, and `OATMEAL_USER_DATA=/some/empty/dir npm run dev` shows it as a new user sees it (except the permission prompts, which need the packaged app).
 
 **Permissions in development.** macOS gives microphone and system-audio access to whatever launched Electron, so run `npm run dev` from an app that declares both permissions in its Info.plist (`NSMicrophoneUsageDescription` and `NSAudioCaptureUsageDescription`). T3 Code, VS Code and Cursor do. Ghostty only declares the microphone, so system audio comes through silent. Terminal.app declares neither. Use **Settings → Permissions → Allow**, and macOS will ask on behalf of that app.
 
@@ -146,9 +146,9 @@ The audio stays in memory. It goes straight to speech-to-text and is never writt
 
 ### 3. Turning speech into text
 
-[Moonshine](https://github.com/moonshine-ai/moonshine) transcribes both streams as the call goes on. Each line shows up in the transcript shortly after it's said.
+[Parakeet](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2) transcribes both streams as the call goes on. A voice detector finds each stretch of speech, and its sentences show up in the transcript right after they're said. A very short sound only becomes a line if Parakeet hears the same words when it listens again, so coughs and bumps don't turn into stray "Yeah."s. Parakeet copes much better than the smaller streaming models with accents and call-quality audio.
 
-- **Who said what.** Your mic is always "You". On the other stream, Oatmeal tells voices apart and labels them Speaker 1, Speaker 2… Click a name to rename it.
+- **Who said what.** Your mic is always "You". On the other stream, Oatmeal tells voices apart (with [Moonshine](https://github.com/moonshine-ai/moonshine)'s speaker separation) and labels them Speaker 1, Speaker 2… It decides sentence by sentence and keeps comparing voices across the last hour, so a label can change while the call is still going, and someone who was quiet for half an hour is still the same speaker. Click a name to rename it.
 - **Echo.** Without headphones, your mic also hears the other people through your speakers, so their words would show up twice. When a line from your mic says nearly the same words, at the same time, as a line from the speakers, Oatmeal hides the mic copy.
 
 ### 4. Knowing when the call is over
@@ -199,7 +199,7 @@ Oatmeal is an Electron app split into a few processes, so heavy work (audio, mod
 
 ```mermaid
 flowchart LR
-    Audio["Audio capture<br/><sub>Swift helper / pw-record</sub>"] -- audio --> ASR["Speech-to-text process<br/><sub>Moonshine</sub>"]
+    Audio["Audio capture<br/><sub>Swift helper / pw-record</sub>"] -- audio --> ASR["Speech-to-text process<br/><sub>Parakeet, Moonshine</sub>"]
     ASR -- text --> Main["Main process<br/><sub>call state, database</sub>"]
     Main <--> UI["Windows<br/><sub>React</sub>"]
     Main -- transcript --> LLM["Notes process<br/><sub>Gemma via llama.cpp</sub>"]
@@ -220,7 +220,9 @@ flowchart LR
 
 Oatmeal is MIT licensed. It builds on:
 
-- [Moonshine Voice](https://github.com/moonshine-ai/moonshine) (MIT): speech-to-text
+- [NVIDIA Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2) (CC-BY-4.0): speech-to-text, downloaded at runtime as the [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) int8 export
+- [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache 2.0) and [Silero VAD](https://github.com/snakers4/silero-vad) (MIT): running Parakeet, and finding where speech starts and stops
+- [Moonshine Voice](https://github.com/moonshine-ai/moonshine) (MIT): telling remote speakers apart
 - [pyannote speaker-diarization-community-1](https://huggingface.co/pyannote/speaker-diarization-community-1) (CC-BY-4.0), via Moonshine; PLDA by BUT Speech@FIT
 - [Gemma 4](https://ai.google.dev/gemma) (Apache 2.0): notes model, downloaded at runtime
 - [llama.cpp](https://github.com/ggml-org/llama.cpp) and [node-llama-cpp](https://github.com/withcatai/node-llama-cpp) (MIT)

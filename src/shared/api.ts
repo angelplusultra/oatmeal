@@ -24,6 +24,8 @@ export interface OatmealEvents {
   'meeting-updated': { meetingId: string }
   /** A new transcript line, or an existing one whose speaker/echo flag changed. */
   segment: { meetingId: string; segment: Segment }
+  /** Many of a meeting's lines changed at once (speakers renumbered when it ended): fetch them again. */
+  'segments-changed': { meetingId: string }
   activity: { channel: Channel; active: boolean }
   'recording-state': RecordingState
   'summary-progress': SummaryProgress
